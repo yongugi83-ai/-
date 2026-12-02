@@ -1,0 +1,1179 @@
+{
+  "entities": {
+    "PortalModule": {
+      "title": "PortalModule",
+      "description": "Shared operational dataset module (work schedule, court assignments, facility events, student workers, complaints, training status) using native Maps and Lists.",
+      "type": "object",
+      "properties": {
+        "moduleId": {
+          "type": "string",
+          "enum": [
+            "work_schedule",
+            "shift_rules",
+            "court_daily",
+            "facility_events",
+            "student_workers",
+            "complaints",
+            "training_status",
+            "tennis_broadcast",
+            "warehouse_catalog",
+            "lost_found_settings",
+            "pilot_settings",
+            "alarm_settings"
+          ],
+          "maxLength": 40
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "payload": {
+          "type": "object",
+          "description": "Structured native Map containing module records and metadata."
+        },
+        "updatedByEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128
+        },
+        "updatedByRole": {
+          "type": "string",
+          "enum": ["main_admin", "sub_admin"],
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "moduleId",
+        "title",
+        "payload",
+        "updatedByEmail",
+        "updatedByRole",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SubAdmin": {
+      "title": "SubAdmin",
+      "description": "Delegated administrator account (either co-main admin with full portal authority or standard sub-admin) managed by the Primary Main Admin and active Co-Main Admins.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 128,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "grantedBy": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 128
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "roleLevel": {
+          "type": "string",
+          "enum": ["main_admin", "sub_admin"],
+          "maxLength": 20
+        },
+        "broadcastAllowed": {
+          "type": "boolean"
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Optional granular 13-key per-menu permission map (work_schedule, daily_work_log, staff_roster, staff_community, lost_found, warehouse_inventory, court_daily, tennis_broadcast, facility_events, student_workers, complaints, training_status, csv_manager)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "email",
+        "name",
+        "note",
+        "grantedBy",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminContactBook": {
+      "title": "AdminContactBook",
+      "description": "Restricted PII collection storing instructor and staff phone/email contacts accessible only to verified Main Admin and active Sub-Admins.",
+      "type": "object",
+      "properties": {
+        "contactDocId": {
+          "type": "string",
+          "enum": ["instructors", "staff"],
+          "maxLength": 32
+        },
+        "items": {
+          "type": "array",
+          "description": "Bounded list of contact maps (max 150)."
+        },
+        "updatedByEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "contactDocId",
+        "items",
+        "updatedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StaffPinStatus": {
+      "title": "StaffPinStatus",
+      "description": "Non-secret status metadata indicating whether a staff member has customized their login password away from the initial default (0000). Contains no password hashes or PII.",
+      "type": "object",
+      "properties": {
+        "staffId": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 86,
+          "pattern": "^staff_[a-f0-9]{4,80}$"
+        },
+        "staffName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "hasCustomPin": {
+          "type": "boolean"
+        },
+        "updatedBy": {
+          "type": "string",
+          "enum": ["self", "admin"],
+          "maxLength": 16
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "staffId",
+        "staffName",
+        "hasCustomPin",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StaffPinProof": {
+      "title": "StaffPinProof",
+      "description": "Non-listable PBKDF2-derived existence-check proof document for staff password verification and atomic password rotation.",
+      "type": "object",
+      "properties": {
+        "proofId": {
+          "type": "string",
+          "minLength": 76,
+          "maxLength": 160,
+          "pattern": "^staff_[a-f0-9]{4,80}__[a-f0-9]{64}$"
+        },
+        "staffId": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 86,
+          "pattern": "^staff_[a-f0-9]{4,80}$"
+        },
+        "previousProofId": {
+          "type": "string",
+          "minLength": 76,
+          "maxLength": 160,
+          "pattern": "^staff_[a-f0-9]{4,80}__[a-f0-9]{64}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "proofId",
+        "staffId",
+        "createdAt"
+      ]
+    },
+    "DailyWorkLog": {
+      "title": "DailyWorkLog",
+      "description": "Hourly daily work log (06:00-22:00) for each of the 6 center teams with meal-time slots, Family Day flag, and optional editor approval.",
+      "type": "object",
+      "properties": {
+        "logId": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 40,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}__(cleaning_m|cleaning_f|facility|electric|desk|general)$"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "teamId": {
+          "type": "string",
+          "enum": ["cleaning_m", "cleaning_f", "facility", "electric", "desk", "general"],
+          "maxLength": 20
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "isFamilyDay": {
+          "type": "boolean"
+        },
+        "rows": {
+          "type": "array",
+          "description": "Bounded hourly work log rows (max 24)."
+        },
+        "supplyNote": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "approvedBy": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "approvedAt": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "logId",
+        "date",
+        "teamId",
+        "title",
+        "isFamilyDay",
+        "rows",
+        "supplyNote",
+        "updatedByName",
+        "approvedBy",
+        "approvedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkLogPhrases": {
+      "title": "WorkLogPhrases",
+      "description": "Customizable quick-insert work phrases per team (bounded max 60 phrases).",
+      "type": "object",
+      "properties": {
+        "teamId": {
+          "type": "string",
+          "enum": ["cleaning_m", "cleaning_f", "facility", "electric", "desk", "general"],
+          "maxLength": 20
+        },
+        "phrases": {
+          "type": "array",
+          "description": "Bounded list of quick work phrases (max 60)."
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "teamId",
+        "phrases",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WarehouseTransaction": {
+      "title": "WarehouseTransaction",
+      "description": "Quantity-focused warehouse ledger record (inbound/adjust restricted to Editors; staff can record outbound withdrawals and cancel erroneous outbound records).",
+      "type": "object",
+      "properties": {
+        "txnId": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 72,
+          "pattern": "^txn_[a-zA-Z0-9_\\-]{8,64}$"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "month": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-[0-9]{2}$"
+        },
+        "warehouseId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "itemId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "itemName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "zone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "type": {
+          "type": "string",
+          "enum": ["in", "out", "adjust"],
+          "maxLength": 10
+        },
+        "qty": {
+          "type": "number"
+        },
+        "usagePlace": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "teamId": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "staffName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "cancelled": {
+          "type": "boolean"
+        },
+        "cancelledBy": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "txnId",
+        "date",
+        "month",
+        "warehouseId",
+        "itemId",
+        "itemName",
+        "unit",
+        "zone",
+        "type",
+        "qty",
+        "usagePlace",
+        "teamId",
+        "staffName",
+        "note",
+        "cancelled",
+        "cancelledBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CommunityPost": {
+      "title": "CommunityPost",
+      "description": "Internal staff community post covering notices with read receipts, shift handovers, facility defect reports, and purchase/improvement suggestions.",
+      "type": "object",
+      "properties": {
+        "postId": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 72,
+          "pattern": "^post_[a-zA-Z0-9_\\-]{8,64}$"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["notice", "handover", "facility_report", "suggestion"],
+          "maxLength": 24
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 3000
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "targetTeam": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["normal", "urgent"],
+          "maxLength": 16
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "acknowledged", "in_progress", "planned", "resolved", "hold"],
+          "maxLength": 20
+        },
+        "resolvedBy": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "resolvedNote": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "resolvedPhoto": {
+          "type": "string",
+          "maxLength": 220000
+        },
+        "photos": {
+          "type": "array",
+          "description": "Bounded list of compressed JPEG data URLs (max 2)."
+        },
+        "readBy": {
+          "type": "array",
+          "description": "Bounded list of staff names who acknowledged/read this post (max 60)."
+        },
+        "comments": {
+          "type": "array",
+          "description": "Bounded list of follow-up comment maps (max 50)."
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "postId",
+        "category",
+        "title",
+        "content",
+        "authorName",
+        "targetTeam",
+        "location",
+        "priority",
+        "pinned",
+        "status",
+        "resolvedBy",
+        "resolvedNote",
+        "resolvedPhoto",
+        "photos",
+        "readBy",
+        "comments",
+        "date",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LostItem": {
+      "title": "LostItem",
+      "description": "PII-free public-safe lost and found item record visible to both staff and external visitors when isPublic is true.",
+      "type": "object",
+      "properties": {
+        "itemId": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 72,
+          "pattern": "^lost_[a-zA-Z0-9_\\-]{8,64}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "location": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "locationDetail": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "foundDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "storagePlace": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "photoDataUrl": {
+          "type": "string",
+          "maxLength": 220000
+        },
+        "hidePhoto": {
+          "type": "boolean"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["stored", "returned", "disposed"],
+          "maxLength": 16
+        },
+        "returnedDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "itemId",
+        "title",
+        "location",
+        "locationDetail",
+        "foundDate",
+        "storagePlace",
+        "description",
+        "photoDataUrl",
+        "hidePhoto",
+        "isPublic",
+        "status",
+        "returnedDate",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LostItemPrivate": {
+      "title": "LostItemPrivate",
+      "description": "Split internal-only metadata for a lost item (finder staff name, internal memo, hidden valuable photo, pickup confirmation).",
+      "type": "object",
+      "properties": {
+        "itemId": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 72,
+          "pattern": "^lost_[a-zA-Z0-9_\\-]{8,64}$"
+        },
+        "finderName": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "internalMemo": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "privatePhotoDataUrl": {
+          "type": "string",
+          "maxLength": 220000
+        },
+        "claimerName": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "claimerContactHint": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "handedOverBy": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "itemId",
+        "finderName",
+        "internalMemo",
+        "privatePhotoDataUrl",
+        "claimerName",
+        "claimerContactHint",
+        "handedOverBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TrainingCertificate": {
+      "title": "TrainingCertificate",
+      "description": "Staff-submitted mandatory training completion certificate (compressed image or PDF first-page render) with editor approval/rejection workflow.",
+      "type": "object",
+      "properties": {
+        "certId": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 140,
+          "pattern": "^cert_[a-zA-Z0-9_\\-]{1,50}__staff_[a-f0-9]{4,80}$"
+        },
+        "courseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "courseName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "staffId": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 86,
+          "pattern": "^staff_[a-f0-9]{4,80}$"
+        },
+        "staffName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "completionDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "originalFileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["image", "pdf"],
+          "maxLength": 10
+        },
+        "fileDataUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 450000
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"],
+          "maxLength": 16
+        },
+        "reviewedBy": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "reviewedAt": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "rejectReason": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "certId",
+        "courseId",
+        "courseName",
+        "staffId",
+        "staffName",
+        "completionDate",
+        "originalFileName",
+        "sourceType",
+        "fileDataUrl",
+        "note",
+        "status",
+        "reviewedBy",
+        "reviewedAt",
+        "rejectReason",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PilotFeedback": {
+      "title": "PilotFeedback",
+      "description": "Pre-launch pilot testing feedback item submitted by any staff member from any portal screen with auto-captured menu context, optional compressed screenshot, and Main Admin resolution workflow.",
+      "type": "object",
+      "properties": {
+        "feedbackId": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 72,
+          "pattern": "^fb_[a-zA-Z0-9_\\-]{8,64}$"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["bug", "ui", "feature", "ok"],
+          "maxLength": 16
+        },
+        "menuId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "menuLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "deviceType": {
+          "type": "string",
+          "enum": ["mobile", "desktop"],
+          "maxLength": 16
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        },
+        "photoDataUrl": {
+          "type": "string",
+          "maxLength": 220000
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "authorStaffId": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 86
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "reviewing", "resolved", "wontfix"],
+          "maxLength": 16
+        },
+        "adminReply": {
+          "type": "string",
+          "maxLength": 800
+        },
+        "handledBy": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "feedbackId",
+        "category",
+        "menuId",
+        "menuLabel",
+        "deviceType",
+        "content",
+        "photoDataUrl",
+        "authorName",
+        "authorStaffId",
+        "date",
+        "status",
+        "adminReply",
+        "handledBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PilotChecklist": {
+      "title": "PilotChecklist",
+      "description": "Per-staff 5-minute pre-launch pilot test checklist progress tracking (non-PII operational participation status).",
+      "type": "object",
+      "properties": {
+        "staffId": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 86,
+          "pattern": "^staff_[a-f0-9]{4,80}$"
+        },
+        "staffName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "completedSteps": {
+          "type": "array",
+          "description": "Bounded list of completed pilot mission step IDs (max 5)."
+        },
+        "completedCount": {
+          "type": "number"
+        },
+        "allCompleted": {
+          "type": "boolean"
+        },
+        "lastUpdatedDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "staffId",
+        "staffName",
+        "completedSteps",
+        "completedCount",
+        "allCompleted",
+        "lastUpdatedDate",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WarehouseItemPhoto": {
+      "title": "WarehouseItemPhoto",
+      "description": "Compressed JPEG reference photo stored per warehouse inventory item so /portal_modules/warehouse_catalog remains lightweight and within Firestore 1MB limits.",
+      "type": "object",
+      "properties": {
+        "itemId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "warehouseId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "photoDataUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 220000
+        },
+        "updatedDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "itemId",
+        "warehouseId",
+        "photoDataUrl",
+        "updatedDate",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PortalAlarmSound": {
+      "title": "PortalAlarmSound",
+      "description": "Admin-uploaded custom notification audio clip stored one-doc-per-sound so /portal_modules/alarm_settings stays compact.",
+      "type": "object",
+      "properties": {
+        "soundId": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 54,
+          "pattern": "^sound_[a-zA-Z0-9_\\-]{6,48}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": [
+            "audio/mpeg",
+            "audio/mp3",
+            "audio/wav",
+            "audio/x-wav",
+            "audio/ogg",
+            "audio/mp4",
+            "audio/aac",
+            "audio/webm"
+          ],
+          "maxLength": 30
+        },
+        "audioDataUrl": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 650000
+        },
+        "fileSizeBytes": {
+          "type": "number"
+        },
+        "uploadedDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "uploadedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "soundId",
+        "name",
+        "mimeType",
+        "audioDataUrl",
+        "fileSizeBytes",
+        "uploadedDate",
+        "uploadedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/portal_modules/{moduleId}": {
+      "schema": {
+        "$ref": "#/entities/PortalModule"
+      },
+      "description": "Public/Staff read-only operational modules (including warehouse_catalog and lost_found_settings); writable strictly by Main Admin or active Sub-Admin."
+    },
+    "/subadmins/{subadminId}": {
+      "schema": {
+        "$ref": "#/entities/SubAdmin"
+      },
+      "description": "Delegated admin registry (Co-Main Admins with roleLevel='main_admin' and standard Sub-Admins) managed strictly by Primary Main Admin (yongugi83@gmail.com) and active Co-Main Admins; individual users may get only their own record."
+    },
+    "/admin_contacts/{contactDocId}": {
+      "schema": {
+        "$ref": "#/entities/AdminContactBook"
+      },
+      "description": "Instructor contacts strictly isolated to Main Admin and active Sub-Admins; internal staff phone/email directory writable strictly by editors."
+    },
+    "/staff_pin_status/{staffId}": {
+      "schema": {
+        "$ref": "#/entities/StaffPinStatus"
+      },
+      "description": "Non-secret staff password customization status; single-document get allowed for login flow, list and reset restricted to Main Admin."
+    },
+    "/staff_pin_proofs/{proofId}": {
+      "schema": {
+        "$ref": "#/entities/StaffPinProof"
+      },
+      "description": "PBKDF2 proof-of-knowledge documents keyed by staffId__pinHash; list restricted to Main Admin, rotation enforced atomically."
+    },
+    "/daily_work_logs/{logId}": {
+      "schema": {
+        "$ref": "#/entities/DailyWorkLog"
+      },
+      "description": "Hourly daily work logs per date and 6-team category; staff can record/update logs, approval and deletion restricted to Editors."
+    },
+    "/work_log_phrases/{teamId}": {
+      "schema": {
+        "$ref": "#/entities/WorkLogPhrases"
+      },
+      "description": "Customizable quick-insert work phrases per team."
+    },
+    "/warehouse_txns/{txnId}": {
+      "schema": {
+        "$ref": "#/entities/WarehouseTransaction"
+      },
+      "description": "Warehouse inventory ledger across 5 warehouses; inbound and stock-adjustment transactions restricted strictly to Editors, staff can record and cancel erroneous outbound withdrawals."
+    },
+    "/community_posts/{postId}": {
+      "schema": {
+        "$ref": "#/entities/CommunityPost"
+      },
+      "description": "Internal staff community posts (notices restricted to Editors; handovers, facility defect reports, and suggestions open to all staff with action-based update guards)."
+    },
+    "/lost_items/{itemId}": {
+      "schema": {
+        "$ref": "#/entities/LostItem"
+      },
+      "description": "PII-free public-safe lost and found items; hidePhoto items never store photoDataUrl here."
+    },
+    "/lost_items_private/{itemId}": {
+      "schema": {
+        "$ref": "#/entities/LostItemPrivate"
+      },
+      "description": "Split internal-only metadata for lost items (finder name, internal memo, hidden photos, pickup confirmation); non-listable except by Editors and atomically linked to /lost_items/{itemId}."
+    },
+    "/training_certificates/{certId}": {
+      "schema": {
+        "$ref": "#/entities/TrainingCertificate"
+      },
+      "description": "Staff-submitted mandatory training completion certificates; non-listable except by Editors, staff can submit pending certificates and resubmit non-approved certificates, approval/rejection/deletion restricted strictly to Editors."
+    },
+    "/pilot_feedback/{feedbackId}": {
+      "schema": {
+        "$ref": "#/entities/PilotFeedback"
+      },
+      "description": "Pre-launch pilot testing feedback submitted by any staff member; status updates, admin replies, and deletion restricted strictly to Main Admin."
+    },
+    "/pilot_checklists/{staffId}": {
+      "schema": {
+        "$ref": "#/entities/PilotChecklist"
+      },
+      "description": "Per-staff 5-minute pre-launch pilot testing checklist progress; single-doc read/write for staff self-tracking, full collection list and delete restricted strictly to Main Admin."
+    },
+    "/warehouse_item_photos/{itemId}": {
+      "schema": {
+        "$ref": "#/entities/WarehouseItemPhoto"
+      },
+      "description": "PII-free per-item compressed JPEG photos for warehouse inventory items; readable by portal users for visual item identification, writable and deletable strictly by warehouse_inventory managers."
+    },
+    "/portal_alarm_sounds/{soundId}": {
+      "schema": {
+        "$ref": "#/entities/PortalAlarmSound"
+      },
+      "description": "PII-free custom notification alarm sound clips uploaded by Main Administrators; readable by all portal clients for playback, writable and deletable strictly by Main Administrators."
+    }
+  }
+}

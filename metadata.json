@@ -1,0 +1,8 @@
+{
+  "name": "Remix 광주시 시민체육센터 통합 근무관리 포털",
+  "description": "광주시 시민체육센터 당직, 시설, 안내데스크, 미화, 코트 배정, 민원 및 필수 교육 통합 관리 포털",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

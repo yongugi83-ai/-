@@ -1,0 +1,1717 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() &&
+        request.auth.token.email is string &&
+        request.auth.token.email.size() <= 128 &&
+        request.auth.token.email_verified == true;
+    }
+
+    function userEmailLower() {
+      return request.auth.token.email.lower();
+    }
+
+    // Bootstrapped Primary Main Administrator (permanently protected)
+    function isPrimaryMainAdmin() {
+      return isVerifiedUser() && userEmailLower() == 'yongugi83@gmail.com';
+    }
+
+    // Delegated Co-Main Administrator (active /subadmins/{email} with roleLevel == 'main_admin')
+    function isCoMainAdmin() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/subadmins/$(userEmailLower())) &&
+        get(/databases/$(database)/documents/subadmins/$(userEmailLower())).data.active == true &&
+        'roleLevel' in get(/databases/$(database)/documents/subadmins/$(userEmailLower())).data &&
+        get(/databases/$(database)/documents/subadmins/$(userEmailLower())).data.roleLevel == 'main_admin';
+    }
+
+    // Full Main Administrator privileges (Primary + Co-Main Admins)
+    function isMainAdmin() {
+      return isPrimaryMainAdmin() || isCoMainAdmin();
+    }
+
+    // Sub-Administrator granted by Main Administrator (looked up in /subadmins)
+    function isSubAdmin() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/subadmins/$(userEmailLower())) &&
+        get(/databases/$(database)/documents/subadmins/$(userEmailLower())).data.active == true;
+    }
+
+    function isEditor() {
+      return isMainAdmin() || isSubAdmin();
+    }
+
+    function hasMenuPermission(permKey) {
+      return isMainAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/subadmins/$(userEmailLower())) &&
+        get(/databases/$(database)/documents/subadmins/$(userEmailLower())).data.active == true &&
+        (
+          !('permissions' in get(/databases/$(database)/documents/subadmins/$(userEmailLower())).data) ||
+          (
+            permKey in get(/databases/$(database)/documents/subadmins/$(userEmailLower())).data.permissions &&
+            get(/databases/$(database)/documents/subadmins/$(userEmailLower())).data.permissions[permKey] == true
+          )
+        )
+      );
+    }
+
+    function isBroadcastApproved() {
+      return isMainAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/subadmins/$(userEmailLower())) &&
+        get(/databases/$(database)/documents/subadmins/$(userEmailLower())).data.active == true &&
+        (
+          ('permissions' in get(/databases/$(database)/documents/subadmins/$(userEmailLower())).data)
+            ? (
+              'tennis_broadcast' in get(/databases/$(database)/documents/subadmins/$(userEmailLower())).data.permissions &&
+              get(/databases/$(database)/documents/subadmins/$(userEmailLower())).data.permissions.tennis_broadcast == true
+            )
+            : (
+              !('broadcastAllowed' in get(/databases/$(database)/documents/subadmins/$(userEmailLower())).data) ||
+              get(/databases/$(database)/documents/subadmins/$(userEmailLower())).data.broadcastAllowed == true
+            )
+        )
+      );
+    }
+
+    function canWritePortalModule(moduleId) {
+      return isMainAdmin() || (
+        moduleId == 'work_schedule' &&
+          (hasMenuPermission('work_schedule') || hasMenuPermission('staff_roster') || hasMenuPermission('csv_manager'))
+      ) || (
+        moduleId == 'shift_rules' &&
+          (hasMenuPermission('work_schedule') || hasMenuPermission('csv_manager'))
+      ) || (
+        moduleId == 'court_daily' &&
+          (hasMenuPermission('court_daily') || hasMenuPermission('csv_manager'))
+      ) || (
+        moduleId == 'tennis_broadcast' && isBroadcastApproved()
+      ) || (
+        moduleId == 'facility_events' &&
+          (hasMenuPermission('facility_events') || hasMenuPermission('work_schedule') || hasMenuPermission('csv_manager'))
+      ) || (
+        moduleId == 'student_workers' &&
+          (hasMenuPermission('student_workers') || hasMenuPermission('csv_manager'))
+      ) || (
+        moduleId == 'complaints' &&
+          (hasMenuPermission('complaints') || hasMenuPermission('csv_manager'))
+      ) || (
+        moduleId == 'training_status' &&
+          (hasMenuPermission('training_status') || hasMenuPermission('csv_manager'))
+      ) || (
+        moduleId == 'warehouse_catalog' &&
+          (hasMenuPermission('warehouse_inventory') || hasMenuPermission('csv_manager'))
+      ) || (
+        moduleId == 'lost_found_settings' &&
+          (hasMenuPermission('lost_found') || hasMenuPermission('csv_manager'))
+      );
+    }
+
+    function isValidPermissionsMap(perms) {
+      return perms is map &&
+        perms.keys().hasOnly([
+          'work_schedule',
+          'daily_work_log',
+          'staff_roster',
+          'staff_community',
+          'lost_found',
+          'warehouse_inventory',
+          'court_daily',
+          'tennis_broadcast',
+          'facility_events',
+          'student_workers',
+          'complaints',
+          'training_status',
+          'csv_manager'
+        ]);
+    }
+
+    function isValidModuleId(moduleId) {
+      return moduleId is string &&
+        moduleId.size() <= 40 &&
+        moduleId in [
+          'work_schedule',
+          'shift_rules',
+          'court_daily',
+          'facility_events',
+          'student_workers',
+          'complaints',
+          'training_status',
+          'tennis_broadcast',
+          'warehouse_catalog',
+          'lost_found_settings',
+          'pilot_settings',
+          'alarm_settings'
+        ];
+    }
+
+    function isValidEmailId(emailId) {
+      return emailId is string &&
+        emailId.size() >= 5 &&
+        emailId.size() <= 128 &&
+        emailId.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function isValidStaffId(staffId) {
+      return staffId is string &&
+        staffId.size() >= 10 &&
+        staffId.size() <= 86 &&
+        staffId.matches('^staff_[a-f0-9]{4,80}$');
+    }
+
+    function isValidProofId(proofId) {
+      return proofId is string &&
+        proofId.size() >= 76 &&
+        proofId.size() <= 160 &&
+        proofId.matches('^staff_[a-f0-9]{4,80}__[a-f0-9]{64}$');
+    }
+
+    function isValidWorkLogTeamId(teamId) {
+      return teamId is string &&
+        teamId.size() <= 20 &&
+        teamId in ['cleaning_m', 'cleaning_f', 'facility', 'electric', 'desk', 'general'];
+    }
+
+    function isValidWorkLogId(logId) {
+      return logId is string &&
+        logId.size() >= 16 &&
+        logId.size() <= 40 &&
+        logId.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}__(cleaning_m|cleaning_f|facility|electric|desk|general)$');
+    }
+
+    function isValidWarehouseTxnId(txnId) {
+      return txnId is string &&
+        txnId.size() >= 12 &&
+        txnId.size() <= 72 &&
+        txnId.matches('^txn_[a-zA-Z0-9_\\-]{8,64}$');
+    }
+
+    function isValidCommunityPostId(postId) {
+      return postId is string &&
+        postId.size() >= 12 &&
+        postId.size() <= 72 &&
+        postId.matches('^post_[a-zA-Z0-9_\\-]{8,64}$');
+    }
+
+    function isValidLostItemId(itemId) {
+      return itemId is string &&
+        itemId.size() >= 12 &&
+        itemId.size() <= 72 &&
+        itemId.matches('^lost_[a-zA-Z0-9_\\-]{8,64}$');
+    }
+
+    function isValidTrainingCertId(certId) {
+      return certId is string &&
+        certId.size() >= 16 &&
+        certId.size() <= 140 &&
+        certId.matches('^cert_[a-zA-Z0-9_\\-]{1,50}__staff_[a-f0-9]{4,80}$');
+    }
+
+    function isValidPilotFeedbackId(feedbackId) {
+      return feedbackId is string &&
+        feedbackId.size() >= 12 &&
+        feedbackId.size() <= 72 &&
+        feedbackId.matches('^fb_[a-zA-Z0-9_\\-]{8,64}$');
+    }
+
+    function isValidWarehouseItemId(itemId) {
+      return itemId is string &&
+        itemId.size() >= 2 &&
+        itemId.size() <= 64 &&
+        itemId.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidAlarmSoundId(soundId) {
+      return soundId is string &&
+        soundId.size() >= 12 &&
+        soundId.size() <= 54 &&
+        soundId.matches('^sound_[a-zA-Z0-9_\\-]{6,48}$');
+    }
+
+    function isValidPortalModule(data, moduleId) {
+      return data.keys().hasAll([
+          'moduleId',
+          'title',
+          'payload',
+          'updatedByEmail',
+          'updatedByRole',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'moduleId',
+          'title',
+          'payload',
+          'updatedByEmail',
+          'updatedByRole',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.moduleId is string &&
+        data.moduleId.size() <= 40 &&
+        data.moduleId == moduleId &&
+        data.title is string &&
+        data.title.size() >= 1 &&
+        data.title.size() <= 80 &&
+        data.payload is map &&
+        data.updatedByEmail is string &&
+        data.updatedByEmail.size() >= 3 &&
+        data.updatedByEmail.size() <= 128 &&
+        data.updatedByEmail.lower() == userEmailLower() &&
+        data.updatedByRole is string &&
+        data.updatedByRole.size() <= 20 &&
+        data.updatedByRole in ['main_admin', 'sub_admin'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPortalAlarmSound(data, soundId) {
+      return data.keys().hasAll([
+          'soundId',
+          'name',
+          'mimeType',
+          'audioDataUrl',
+          'fileSizeBytes',
+          'uploadedDate',
+          'uploadedByName',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'soundId',
+          'name',
+          'mimeType',
+          'audioDataUrl',
+          'fileSizeBytes',
+          'uploadedDate',
+          'uploadedByName',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidAlarmSoundId(data.soundId) &&
+        data.soundId == soundId &&
+        data.name is string &&
+        data.name.size() >= 1 &&
+        data.name.size() <= 60 &&
+        data.mimeType is string &&
+        data.mimeType.size() <= 30 &&
+        data.mimeType in [
+          'audio/mpeg',
+          'audio/mp3',
+          'audio/wav',
+          'audio/x-wav',
+          'audio/ogg',
+          'audio/mp4',
+          'audio/aac',
+          'audio/webm'
+        ] &&
+        data.audioDataUrl is string &&
+        data.audioDataUrl.size() >= 20 &&
+        data.audioDataUrl.size() <= 650000 &&
+        data.fileSizeBytes is int &&
+        data.fileSizeBytes >= 1 &&
+        data.fileSizeBytes <= 480000 &&
+        data.uploadedDate is string &&
+        data.uploadedDate.size() == 10 &&
+        data.uploadedDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.uploadedByName is string &&
+        data.uploadedByName.size() >= 1 &&
+        data.uploadedByName.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSubAdmin(data, subadminId) {
+      return data.keys().hasAll([
+          'email',
+          'name',
+          'note',
+          'grantedBy',
+          'active',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'email',
+          'name',
+          'note',
+          'grantedBy',
+          'active',
+          'roleLevel',
+          'broadcastAllowed',
+          'permissions',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.email is string &&
+        data.email.size() >= 5 &&
+        data.email.size() <= 128 &&
+        data.email == subadminId &&
+        data.name is string &&
+        data.name.size() >= 1 &&
+        data.name.size() <= 40 &&
+        data.note is string &&
+        data.note.size() <= 120 &&
+        data.grantedBy is string &&
+        data.grantedBy.size() >= 5 &&
+        data.grantedBy.size() <= 128 &&
+        isValidEmailId(data.grantedBy.lower()) &&
+        data.active is bool &&
+        (
+          !('roleLevel' in data) ||
+          (
+            data.roleLevel is string &&
+            data.roleLevel.size() <= 20 &&
+            data.roleLevel in ['main_admin', 'sub_admin']
+          )
+        ) &&
+        (!('broadcastAllowed' in data) || data.broadcastAllowed is bool) &&
+        (!('permissions' in data) || isValidPermissionsMap(data.permissions)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminContacts(data, contactDocId) {
+      return data.keys().hasAll([
+          'contactDocId',
+          'items',
+          'updatedByEmail',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'contactDocId',
+          'items',
+          'updatedByEmail',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.contactDocId is string &&
+        data.contactDocId.size() <= 32 &&
+        data.contactDocId in ['instructors', 'staff'] &&
+        data.contactDocId == contactDocId &&
+        data.items is list &&
+        data.items.size() <= 150 &&
+        (data.items.size() == 0 || data.items[0] is map) &&
+        data.updatedByEmail is string &&
+        data.updatedByEmail.size() >= 3 &&
+        data.updatedByEmail.size() <= 128 &&
+        data.updatedByEmail.lower() == userEmailLower() &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStaffPinStatus(data, staffId) {
+      return data.keys().hasAll([
+          'staffId',
+          'staffName',
+          'hasCustomPin',
+          'updatedBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'staffId',
+          'staffName',
+          'hasCustomPin',
+          'updatedBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidStaffId(data.staffId) &&
+        data.staffId == staffId &&
+        data.staffName is string &&
+        data.staffName.size() >= 1 &&
+        data.staffName.size() <= 40 &&
+        data.hasCustomPin is bool &&
+        data.updatedBy is string &&
+        data.updatedBy.size() <= 16 &&
+        data.updatedBy in ['self', 'admin'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStaffPinProof(data, proofId) {
+      return data.keys().hasAll([
+          'proofId',
+          'staffId',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'proofId',
+          'staffId',
+          'previousProofId',
+          'createdAt'
+        ]) &&
+        isValidProofId(data.proofId) &&
+        data.proofId == proofId &&
+        isValidStaffId(data.staffId) &&
+        proofId.split('__')[0] == data.staffId &&
+        (!('previousProofId' in data) || isValidProofId(data.previousProofId)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidDailyWorkLog(data, logId) {
+      return data.keys().hasAll([
+          'logId',
+          'date',
+          'teamId',
+          'title',
+          'isFamilyDay',
+          'rows',
+          'supplyNote',
+          'updatedByName',
+          'approvedBy',
+          'approvedAt',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'logId',
+          'date',
+          'teamId',
+          'title',
+          'isFamilyDay',
+          'rows',
+          'supplyNote',
+          'updatedByName',
+          'approvedBy',
+          'approvedAt',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidWorkLogId(data.logId) &&
+        data.logId == logId &&
+        data.date is string &&
+        data.date.size() == 10 &&
+        data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        isValidWorkLogTeamId(data.teamId) &&
+        logId == (data.date + '__' + data.teamId) &&
+        data.title is string &&
+        data.title.size() >= 1 &&
+        data.title.size() <= 80 &&
+        data.isFamilyDay is bool &&
+        data.rows is list &&
+        data.rows.size() >= 1 &&
+        data.rows.size() <= 24 &&
+        data.rows[0] is map &&
+        data.supplyNote is string &&
+        data.supplyNote.size() <= 400 &&
+        data.updatedByName is string &&
+        data.updatedByName.size() >= 1 &&
+        data.updatedByName.size() <= 40 &&
+        data.approvedBy is string &&
+        data.approvedBy.size() <= 40 &&
+        data.approvedAt is string &&
+        data.approvedAt.size() <= 30 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkLogPhrases(data, teamId) {
+      return data.keys().hasAll([
+          'teamId',
+          'phrases',
+          'updatedByName',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'teamId',
+          'phrases',
+          'updatedByName',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidWorkLogTeamId(data.teamId) &&
+        data.teamId == teamId &&
+        data.phrases is list &&
+        data.phrases.size() <= 60 &&
+        (data.phrases.size() == 0 || data.phrases[0] is string) &&
+        data.updatedByName is string &&
+        data.updatedByName.size() >= 1 &&
+        data.updatedByName.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWarehouseTxn(data, txnId) {
+      return data.keys().hasAll([
+          'txnId',
+          'date',
+          'month',
+          'warehouseId',
+          'itemId',
+          'itemName',
+          'unit',
+          'zone',
+          'type',
+          'qty',
+          'usagePlace',
+          'teamId',
+          'staffName',
+          'note',
+          'cancelled',
+          'cancelledBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'txnId',
+          'date',
+          'month',
+          'warehouseId',
+          'itemId',
+          'itemName',
+          'unit',
+          'zone',
+          'type',
+          'qty',
+          'usagePlace',
+          'teamId',
+          'staffName',
+          'note',
+          'cancelled',
+          'cancelledBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidWarehouseTxnId(data.txnId) &&
+        data.txnId == txnId &&
+        data.date is string &&
+        data.date.size() == 10 &&
+        data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.month is string &&
+        data.month.size() == 7 &&
+        data.month.matches('^[0-9]{4}-[0-9]{2}$') &&
+        data.month == data.date[0:7] &&
+        data.warehouseId is string &&
+        data.warehouseId.size() >= 2 &&
+        data.warehouseId.size() <= 40 &&
+        data.itemId is string &&
+        data.itemId.size() >= 2 &&
+        data.itemId.size() <= 64 &&
+        data.itemName is string &&
+        data.itemName.size() >= 1 &&
+        data.itemName.size() <= 80 &&
+        data.unit is string &&
+        data.unit.size() >= 1 &&
+        data.unit.size() <= 20 &&
+        data.zone is string &&
+        data.zone.size() >= 1 &&
+        data.zone.size() <= 60 &&
+        data.type is string &&
+        data.type in ['in', 'out', 'adjust'] &&
+        data.qty is int &&
+        (
+          (data.type in ['in', 'out'] && data.qty >= 1 && data.qty <= 9999) ||
+          (data.type == 'adjust' && data.qty != 0 && data.qty >= -9999 && data.qty <= 9999)
+        ) &&
+        data.usagePlace is string &&
+        data.usagePlace.size() >= 1 &&
+        data.usagePlace.size() <= 60 &&
+        data.teamId is string &&
+        data.teamId.size() <= 20 &&
+        data.staffName is string &&
+        data.staffName.size() >= 1 &&
+        data.staffName.size() <= 40 &&
+        data.note is string &&
+        data.note.size() <= 160 &&
+        data.cancelled is bool &&
+        data.cancelledBy is string &&
+        data.cancelledBy.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCommunityPost(data, postId) {
+      return data.keys().hasAll([
+          'postId',
+          'category',
+          'title',
+          'content',
+          'authorName',
+          'targetTeam',
+          'location',
+          'priority',
+          'pinned',
+          'status',
+          'resolvedBy',
+          'resolvedNote',
+          'resolvedPhoto',
+          'photos',
+          'readBy',
+          'comments',
+          'date',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'postId',
+          'category',
+          'title',
+          'content',
+          'authorName',
+          'targetTeam',
+          'location',
+          'priority',
+          'pinned',
+          'status',
+          'resolvedBy',
+          'resolvedNote',
+          'resolvedPhoto',
+          'photos',
+          'readBy',
+          'comments',
+          'date',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidCommunityPostId(data.postId) &&
+        data.postId == postId &&
+        data.category is string &&
+        data.category.size() <= 24 &&
+        data.category in ['notice', 'handover', 'facility_report', 'suggestion'] &&
+        data.title is string &&
+        data.title.size() >= 1 &&
+        data.title.size() <= 120 &&
+        data.content is string &&
+        data.content.size() >= 1 &&
+        data.content.size() <= 3000 &&
+        data.authorName is string &&
+        data.authorName.size() >= 1 &&
+        data.authorName.size() <= 40 &&
+        data.targetTeam is string &&
+        data.targetTeam.size() <= 30 &&
+        data.location is string &&
+        data.location.size() <= 60 &&
+        data.priority is string &&
+        data.priority.size() <= 16 &&
+        data.priority in ['normal', 'urgent'] &&
+        data.pinned is bool &&
+        data.status is string &&
+        data.status.size() <= 20 &&
+        data.status in ['open', 'acknowledged', 'in_progress', 'planned', 'resolved', 'hold'] &&
+        data.resolvedBy is string &&
+        data.resolvedBy.size() <= 40 &&
+        data.resolvedNote is string &&
+        data.resolvedNote.size() <= 1000 &&
+        data.resolvedPhoto is string &&
+        data.resolvedPhoto.size() <= 220000 &&
+        data.photos is list &&
+        data.photos.size() <= 2 &&
+        (data.photos.size() == 0 || (data.photos[0] is string && data.photos[0].size() <= 220000)) &&
+        data.readBy is list &&
+        data.readBy.size() <= 60 &&
+        (data.readBy.size() == 0 || (data.readBy[0] is string && data.readBy[0].size() <= 40)) &&
+        data.comments is list &&
+        data.comments.size() <= 50 &&
+        (data.comments.size() == 0 || data.comments[0] is map) &&
+        data.date is string &&
+        data.date.size() == 10 &&
+        data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLostItem(data, itemId) {
+      return data.keys().hasAll([
+          'itemId',
+          'title',
+          'location',
+          'locationDetail',
+          'foundDate',
+          'storagePlace',
+          'description',
+          'photoDataUrl',
+          'hidePhoto',
+          'isPublic',
+          'status',
+          'returnedDate',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'itemId',
+          'title',
+          'location',
+          'locationDetail',
+          'foundDate',
+          'storagePlace',
+          'description',
+          'photoDataUrl',
+          'hidePhoto',
+          'isPublic',
+          'status',
+          'returnedDate',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidLostItemId(data.itemId) &&
+        data.itemId == itemId &&
+        data.title is string &&
+        data.title.size() >= 1 &&
+        data.title.size() <= 80 &&
+        data.location is string &&
+        data.location.size() >= 1 &&
+        data.location.size() <= 40 &&
+        data.locationDetail is string &&
+        data.locationDetail.size() <= 60 &&
+        data.foundDate is string &&
+        data.foundDate.size() == 10 &&
+        data.foundDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.storagePlace is string &&
+        data.storagePlace.size() >= 1 &&
+        data.storagePlace.size() <= 40 &&
+        data.description is string &&
+        data.description.size() <= 300 &&
+        data.photoDataUrl is string &&
+        data.photoDataUrl.size() <= 220000 &&
+        data.hidePhoto is bool &&
+        data.isPublic is bool &&
+        ((!data.hidePhoto && data.isPublic) || data.photoDataUrl == '') &&
+        data.status is string &&
+        data.status.size() <= 16 &&
+        data.status in ['stored', 'returned', 'disposed'] &&
+        data.returnedDate is string &&
+        data.returnedDate.size() <= 10 &&
+        (data.returnedDate == '' || data.returnedDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLostItemPrivate(data, itemId) {
+      return data.keys().hasAll([
+          'itemId',
+          'finderName',
+          'internalMemo',
+          'privatePhotoDataUrl',
+          'claimerName',
+          'claimerContactHint',
+          'handedOverBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'itemId',
+          'finderName',
+          'internalMemo',
+          'privatePhotoDataUrl',
+          'claimerName',
+          'claimerContactHint',
+          'handedOverBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidLostItemId(data.itemId) &&
+        data.itemId == itemId &&
+        data.finderName is string &&
+        data.finderName.size() <= 40 &&
+        data.internalMemo is string &&
+        data.internalMemo.size() <= 400 &&
+        data.privatePhotoDataUrl is string &&
+        data.privatePhotoDataUrl.size() <= 220000 &&
+        data.claimerName is string &&
+        data.claimerName.size() <= 40 &&
+        data.claimerContactHint is string &&
+        data.claimerContactHint.size() <= 20 &&
+        data.handedOverBy is string &&
+        data.handedOverBy.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTrainingCert(data, certId) {
+      return data.keys().hasAll([
+          'certId',
+          'courseId',
+          'courseName',
+          'staffId',
+          'staffName',
+          'completionDate',
+          'originalFileName',
+          'sourceType',
+          'fileDataUrl',
+          'note',
+          'status',
+          'reviewedBy',
+          'reviewedAt',
+          'rejectReason',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'certId',
+          'courseId',
+          'courseName',
+          'staffId',
+          'staffName',
+          'completionDate',
+          'originalFileName',
+          'sourceType',
+          'fileDataUrl',
+          'note',
+          'status',
+          'reviewedBy',
+          'reviewedAt',
+          'rejectReason',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidTrainingCertId(data.certId) &&
+        data.certId == certId &&
+        data.courseId is string &&
+        data.courseId.size() >= 1 &&
+        data.courseId.size() <= 64 &&
+        data.courseName is string &&
+        data.courseName.size() >= 1 &&
+        data.courseName.size() <= 120 &&
+        isValidStaffId(data.staffId) &&
+        certId.split('__')[1] == data.staffId &&
+        data.staffName is string &&
+        data.staffName.size() >= 1 &&
+        data.staffName.size() <= 40 &&
+        data.completionDate is string &&
+        data.completionDate.size() <= 10 &&
+        (data.completionDate == '' || data.completionDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')) &&
+        data.originalFileName is string &&
+        data.originalFileName.size() >= 1 &&
+        data.originalFileName.size() <= 120 &&
+        data.sourceType is string &&
+        data.sourceType.size() <= 10 &&
+        data.sourceType in ['image', 'pdf'] &&
+        data.fileDataUrl is string &&
+        data.fileDataUrl.size() >= 1 &&
+        data.fileDataUrl.size() <= 450000 &&
+        data.note is string &&
+        data.note.size() <= 200 &&
+        data.status is string &&
+        data.status.size() <= 16 &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.reviewedBy is string &&
+        data.reviewedBy.size() <= 40 &&
+        data.reviewedAt is string &&
+        data.reviewedAt.size() <= 30 &&
+        data.rejectReason is string &&
+        data.rejectReason.size() <= 200 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPilotFeedback(data, feedbackId) {
+      return data.keys().hasAll([
+          'feedbackId',
+          'category',
+          'menuId',
+          'menuLabel',
+          'deviceType',
+          'content',
+          'photoDataUrl',
+          'authorName',
+          'authorStaffId',
+          'date',
+          'status',
+          'adminReply',
+          'handledBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'feedbackId',
+          'category',
+          'menuId',
+          'menuLabel',
+          'deviceType',
+          'content',
+          'photoDataUrl',
+          'authorName',
+          'authorStaffId',
+          'date',
+          'status',
+          'adminReply',
+          'handledBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidPilotFeedbackId(data.feedbackId) &&
+        data.feedbackId == feedbackId &&
+        data.category is string &&
+        data.category.size() <= 16 &&
+        data.category in ['bug', 'ui', 'feature', 'ok'] &&
+        data.menuId is string &&
+        data.menuId.size() >= 1 &&
+        data.menuId.size() <= 40 &&
+        data.menuLabel is string &&
+        data.menuLabel.size() >= 1 &&
+        data.menuLabel.size() <= 60 &&
+        data.deviceType is string &&
+        data.deviceType.size() <= 16 &&
+        data.deviceType in ['mobile', 'desktop'] &&
+        data.content is string &&
+        data.content.size() >= 1 &&
+        data.content.size() <= 1200 &&
+        data.photoDataUrl is string &&
+        data.photoDataUrl.size() <= 220000 &&
+        data.authorName is string &&
+        data.authorName.size() >= 1 &&
+        data.authorName.size() <= 40 &&
+        data.authorStaffId is string &&
+        data.authorStaffId.size() >= 5 &&
+        data.authorStaffId.size() <= 86 &&
+        (data.authorStaffId == 'admin' || isValidStaffId(data.authorStaffId)) &&
+        data.date is string &&
+        data.date.size() == 10 &&
+        data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.status is string &&
+        data.status.size() <= 16 &&
+        data.status in ['open', 'reviewing', 'resolved', 'wontfix'] &&
+        data.adminReply is string &&
+        data.adminReply.size() <= 800 &&
+        data.handledBy is string &&
+        data.handledBy.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPilotChecklist(data, staffId) {
+      return data.keys().hasAll([
+          'staffId',
+          'staffName',
+          'completedSteps',
+          'completedCount',
+          'allCompleted',
+          'lastUpdatedDate',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'staffId',
+          'staffName',
+          'completedSteps',
+          'completedCount',
+          'allCompleted',
+          'lastUpdatedDate',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidStaffId(data.staffId) &&
+        data.staffId == staffId &&
+        data.staffName is string &&
+        data.staffName.size() >= 1 &&
+        data.staffName.size() <= 40 &&
+        data.completedSteps is list &&
+        data.completedSteps.size() <= 5 &&
+        data.completedSteps.hasOnly([
+          'pin_check',
+          'today_schedule',
+          'work_log',
+          'training_view',
+          'feedback_done'
+        ]) &&
+        data.completedCount is int &&
+        data.completedCount >= 0 &&
+        data.completedCount <= 5 &&
+        data.completedCount == data.completedSteps.size() &&
+        data.allCompleted is bool &&
+        data.allCompleted == (data.completedSteps.size() >= 5) &&
+        data.lastUpdatedDate is string &&
+        data.lastUpdatedDate.size() == 10 &&
+        data.lastUpdatedDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWarehouseItemPhoto(data, itemId) {
+      return data.keys().hasAll([
+          'itemId',
+          'warehouseId',
+          'photoDataUrl',
+          'updatedDate',
+          'updatedByName',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'itemId',
+          'warehouseId',
+          'photoDataUrl',
+          'updatedDate',
+          'updatedByName',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidWarehouseItemId(data.itemId) &&
+        data.itemId == itemId &&
+        data.warehouseId is string &&
+        data.warehouseId.size() >= 2 &&
+        data.warehouseId.size() <= 40 &&
+        data.photoDataUrl is string &&
+        data.photoDataUrl.size() >= 1 &&
+        data.photoDataUrl.size() <= 220000 &&
+        data.updatedDate is string &&
+        data.updatedDate.size() == 10 &&
+        data.updatedDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.updatedByName is string &&
+        data.updatedByName.size() >= 1 &&
+        data.updatedByName.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // 1. Shared Operational Modules (per-module granular permission enforcement)
+    match /portal_modules/{moduleId} {
+      allow get: if isValidModuleId(moduleId) &&
+        (moduleId != 'tennis_broadcast' || isBroadcastApproved());
+      allow list: if false;
+      allow create: if isValidModuleId(moduleId) &&
+        isValidPortalModule(incoming(), moduleId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        canWritePortalModule(moduleId);
+      allow update: if isValidModuleId(moduleId) &&
+        isValidPortalModule(incoming(), moduleId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'payload',
+          'updatedByEmail',
+          'updatedByRole',
+          'updatedAt'
+        ]) &&
+        incoming().moduleId == existing().moduleId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        canWritePortalModule(moduleId);
+      allow delete: if isValidModuleId(moduleId) && isMainAdmin();
+    }
+
+    // 2. Delegated Administrators (Co-Main Admins & Sub-Admins; managed strictly by Primary & Co-Main Admins)
+    match /subadmins/{subadminId} {
+      allow get: if isValidEmailId(subadminId) &&
+        (isMainAdmin() || (isVerifiedUser() && subadminId == userEmailLower()));
+      allow list: if isMainAdmin();
+      allow create: if isValidEmailId(subadminId) &&
+        subadminId != 'yongugi83@gmail.com' &&
+        isValidSubAdmin(incoming(), subadminId) &&
+        incoming().grantedBy.lower() == userEmailLower() &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isMainAdmin();
+      allow update: if isValidEmailId(subadminId) &&
+        subadminId != 'yongugi83@gmail.com' &&
+        isValidSubAdmin(incoming(), subadminId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name',
+          'note',
+          'active',
+          'roleLevel',
+          'broadcastAllowed',
+          'permissions',
+          'updatedAt'
+        ]) &&
+        incoming().email == existing().email &&
+        incoming().grantedBy == existing().grantedBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isMainAdmin();
+      allow delete: if isValidEmailId(subadminId) &&
+        subadminId != 'yongugi83@gmail.com' &&
+        isMainAdmin();
+    }
+
+    // 3. Contact Books (instructors strictly restricted to court_daily managers; staff directory writable by staff_roster managers)
+    match /admin_contacts/{contactDocId} {
+      allow get: if (contactDocId == 'instructors' && hasMenuPermission('court_daily')) ||
+        contactDocId == 'staff';
+      allow list: if false;
+      allow create: if contactDocId in ['instructors', 'staff'] &&
+        isValidAdminContacts(incoming(), contactDocId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (contactDocId == 'instructors' && hasMenuPermission('court_daily')) ||
+          (contactDocId == 'staff' && hasMenuPermission('staff_roster'))
+        );
+      allow update: if contactDocId in ['instructors', 'staff'] &&
+        isValidAdminContacts(incoming(), contactDocId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'items',
+          'updatedByEmail',
+          'updatedAt'
+        ]) &&
+        incoming().contactDocId == existing().contactDocId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (contactDocId == 'instructors' && hasMenuPermission('court_daily')) ||
+          (contactDocId == 'staff' && hasMenuPermission('staff_roster'))
+        );
+      allow delete: if contactDocId in ['instructors', 'staff'] && isMainAdmin();
+    }
+
+    // 4. Staff PIN Customization Status (non-secret metadata; Main Admin manages resets)
+    match /staff_pin_status/{staffId} {
+      allow get: if isValidStaffId(staffId);
+      allow list: if isMainAdmin();
+      allow create: if isValidStaffId(staffId) &&
+        isValidStaffPinStatus(incoming(), staffId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isMainAdmin() ||
+          (incoming().hasCustomPin == true && incoming().updatedBy == 'self')
+        );
+      allow update: if isValidStaffId(staffId) &&
+        isValidStaffPinStatus(incoming(), staffId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'staffName',
+          'hasCustomPin',
+          'updatedBy',
+          'updatedAt'
+        ]) &&
+        incoming().staffId == existing().staffId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isMainAdmin() ||
+          (incoming().hasCustomPin == true && incoming().updatedBy == 'self')
+        );
+      allow delete: if isValidStaffId(staffId) && isMainAdmin();
+    }
+
+    // 5. Staff PIN Proof-of-Knowledge Docs (PBKDF2 keyed, non-listable, atomic rotation)
+    match /staff_pin_proofs/{proofId} {
+      allow get: if isValidProofId(proofId);
+      allow list: if isMainAdmin();
+      allow create: if isValidProofId(proofId) &&
+        isValidStaffPinProof(incoming(), proofId) &&
+        incoming().createdAt == request.time &&
+        (
+          isMainAdmin() ||
+          (
+            (
+              !exists(/databases/$(database)/documents/staff_pin_status/$(incoming().staffId)) ||
+              get(/databases/$(database)/documents/staff_pin_status/$(incoming().staffId)).data.hasCustomPin == false
+            ) &&
+            existsAfter(/databases/$(database)/documents/staff_pin_status/$(incoming().staffId)) &&
+            getAfter(/databases/$(database)/documents/staff_pin_status/$(incoming().staffId)).data.hasCustomPin == true
+          ) ||
+          (
+            'previousProofId' in incoming() &&
+            incoming().previousProofId != proofId &&
+            exists(/databases/$(database)/documents/staff_pin_proofs/$(incoming().previousProofId)) &&
+            get(/databases/$(database)/documents/staff_pin_proofs/$(incoming().previousProofId)).data.staffId == incoming().staffId &&
+            !existsAfter(/databases/$(database)/documents/staff_pin_proofs/$(incoming().previousProofId)) &&
+            existsAfter(/databases/$(database)/documents/staff_pin_status/$(incoming().staffId)) &&
+            getAfter(/databases/$(database)/documents/staff_pin_status/$(incoming().staffId)).data.hasCustomPin == true
+          )
+        );
+      allow update: if false;
+      allow delete: if isValidProofId(proofId) &&
+        (
+          isMainAdmin() ||
+          (
+            existsAfter(/databases/$(database)/documents/staff_pin_status/$(existing().staffId)) &&
+            getAfter(/databases/$(database)/documents/staff_pin_status/$(existing().staffId)).data.hasCustomPin == true &&
+            getAfter(/databases/$(database)/documents/staff_pin_status/$(existing().staffId)).data.updatedAt == request.time
+          )
+        );
+    }
+
+    // 6. Daily Work Logs (6 teams; staff can write logs, approval/list/delete strictly daily_work_log managers)
+    match /daily_work_logs/{logId} {
+      allow get: if isValidWorkLogId(logId);
+      allow list: if hasMenuPermission('daily_work_log');
+      allow create: if isValidWorkLogId(logId) &&
+        isValidDailyWorkLog(incoming(), logId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (hasMenuPermission('daily_work_log') || (incoming().approvedBy == '' && incoming().approvedAt == ''));
+      allow update: if isValidWorkLogId(logId) &&
+        isValidDailyWorkLog(incoming(), logId) &&
+        incoming().logId == existing().logId &&
+        incoming().date == existing().date &&
+        incoming().teamId == existing().teamId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            hasMenuPermission('daily_work_log') &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'isFamilyDay',
+              'rows',
+              'supplyNote',
+              'updatedByName',
+              'approvedBy',
+              'approvedAt',
+              'updatedAt'
+            ])
+          ) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'isFamilyDay',
+              'rows',
+              'supplyNote',
+              'updatedByName',
+              'updatedAt'
+            ]) &&
+            incoming().approvedBy == existing().approvedBy &&
+            incoming().approvedAt == existing().approvedAt
+          )
+        );
+      allow delete: if isValidWorkLogId(logId) && hasMenuPermission('daily_work_log');
+    }
+
+    // 7. Customizable Quick-Insert Work Phrases (per team)
+    match /work_log_phrases/{teamId} {
+      allow get: if isValidWorkLogTeamId(teamId);
+      allow list: if false;
+      allow create: if isValidWorkLogTeamId(teamId) &&
+        isValidWorkLogPhrases(incoming(), teamId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidWorkLogTeamId(teamId) &&
+        isValidWorkLogPhrases(incoming(), teamId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'phrases',
+          'updatedByName',
+          'updatedAt'
+        ]) &&
+        incoming().teamId == existing().teamId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidWorkLogTeamId(teamId) && hasMenuPermission('daily_work_log');
+    }
+
+    // 8. Warehouse Inventory Ledger (inbound & adjustments strictly warehouse_inventory managers; outbound allowed for staff)
+    match /warehouse_txns/{txnId} {
+      allow get: if isValidWarehouseTxnId(txnId);
+      allow list: if resource.data.month >= '2020-01';
+      allow create: if isValidWarehouseTxnId(txnId) &&
+        isValidWarehouseTxn(incoming(), txnId) &&
+        incoming().cancelled == false &&
+        incoming().cancelledBy == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          hasMenuPermission('warehouse_inventory') ||
+          (incoming().type == 'out' && incoming().qty >= 1 && incoming().qty <= 500)
+        );
+      allow update: if isValidWarehouseTxnId(txnId) &&
+        isValidWarehouseTxn(incoming(), txnId) &&
+        incoming().txnId == existing().txnId &&
+        incoming().date == existing().date &&
+        incoming().month == existing().month &&
+        incoming().warehouseId == existing().warehouseId &&
+        incoming().itemId == existing().itemId &&
+        incoming().type == existing().type &&
+        incoming().qty == existing().qty &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            hasMenuPermission('warehouse_inventory') &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'usagePlace',
+              'note',
+              'cancelled',
+              'cancelledBy',
+              'updatedAt'
+            ])
+          ) ||
+          (
+            existing().type == 'out' &&
+            existing().cancelled == false &&
+            incoming().cancelled == true &&
+            incoming().cancelledBy.size() >= 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'cancelled',
+              'cancelledBy',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidWarehouseTxnId(txnId) && isMainAdmin();
+    }
+
+    // 9. Staff Community Posts (notices & deletion strictly staff_community managers; handovers, facility reports, suggestions open to staff)
+    match /community_posts/{postId} {
+      allow get: if isValidCommunityPostId(postId);
+      allow list: if resource.data.date >= '2020-01-01';
+      allow create: if isValidCommunityPostId(postId) &&
+        isValidCommunityPost(incoming(), postId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          hasMenuPermission('staff_community') ||
+          (
+            incoming().category in ['handover', 'facility_report', 'suggestion'] &&
+            incoming().pinned == false &&
+            incoming().status == 'open' &&
+            incoming().resolvedBy == '' &&
+            incoming().resolvedNote == '' &&
+            incoming().resolvedPhoto == ''
+          )
+        );
+      allow update: if isValidCommunityPostId(postId) &&
+        isValidCommunityPost(incoming(), postId) &&
+        incoming().postId == existing().postId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            hasMenuPermission('staff_community') &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'category',
+              'title',
+              'content',
+              'authorName',
+              'targetTeam',
+              'location',
+              'priority',
+              'pinned',
+              'status',
+              'resolvedBy',
+              'resolvedNote',
+              'resolvedPhoto',
+              'photos',
+              'readBy',
+              'comments',
+              'date',
+              'updatedAt'
+            ])
+          ) ||
+          (
+            incoming().category == existing().category &&
+            incoming().date == existing().date &&
+            incoming().authorName == existing().authorName &&
+            (existing().category == 'notice' || existing().status == 'resolved') &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'readBy',
+              'comments',
+              'updatedAt'
+            ])
+          ) ||
+          (
+            incoming().category == existing().category &&
+            incoming().date == existing().date &&
+            incoming().authorName == existing().authorName &&
+            existing().category == 'suggestion' &&
+            existing().status != 'resolved' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'content',
+              'targetTeam',
+              'location',
+              'priority',
+              'photos',
+              'readBy',
+              'comments',
+              'updatedAt'
+            ])
+          ) ||
+          (
+            incoming().category == existing().category &&
+            incoming().date == existing().date &&
+            incoming().authorName == existing().authorName &&
+            existing().category in ['handover', 'facility_report'] &&
+            existing().status != 'resolved' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'content',
+              'targetTeam',
+              'location',
+              'priority',
+              'photos',
+              'status',
+              'resolvedBy',
+              'resolvedNote',
+              'resolvedPhoto',
+              'readBy',
+              'comments',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidCommunityPostId(postId) && hasMenuPermission('staff_community');
+    }
+
+    // 10. Lost & Found Public-Safe Catalog (ZERO PII; disposed edit & delete strictly lost_found managers)
+    match /lost_items/{itemId} {
+      allow get: if isValidLostItemId(itemId);
+      allow list: if resource.data.foundDate >= '2020-01-01';
+      allow create: if isValidLostItemId(itemId) &&
+        isValidLostItem(incoming(), itemId) &&
+        incoming().status == 'stored' &&
+        incoming().returnedDate == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidLostItemId(itemId) &&
+        isValidLostItem(incoming(), itemId) &&
+        incoming().itemId == existing().itemId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            hasMenuPermission('lost_found') &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'location',
+              'locationDetail',
+              'foundDate',
+              'storagePlace',
+              'description',
+              'photoDataUrl',
+              'hidePhoto',
+              'isPublic',
+              'status',
+              'returnedDate',
+              'updatedAt'
+            ])
+          ) ||
+          (
+            existing().status != 'disposed' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'location',
+              'locationDetail',
+              'foundDate',
+              'storagePlace',
+              'description',
+              'photoDataUrl',
+              'hidePhoto',
+              'isPublic',
+              'status',
+              'returnedDate',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidLostItemId(itemId) && hasMenuPermission('lost_found');
+    }
+
+    // 11. Split Internal-Only Lost Item Metadata (non-listable except lost_found managers; atomically tied to /lost_items)
+    match /lost_items_private/{itemId} {
+      allow get: if isValidLostItemId(itemId);
+      allow list: if hasMenuPermission('lost_found');
+      allow create: if isValidLostItemId(itemId) &&
+        isValidLostItemPrivate(incoming(), itemId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/lost_items/$(itemId));
+      allow update: if isValidLostItemId(itemId) &&
+        isValidLostItemPrivate(incoming(), itemId) &&
+        incoming().itemId == existing().itemId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'finderName',
+          'internalMemo',
+          'privatePhotoDataUrl',
+          'claimerName',
+          'claimerContactHint',
+          'handedOverBy',
+          'updatedAt'
+        ]) &&
+        exists(/databases/$(database)/documents/lost_items/$(itemId));
+      allow delete: if isValidLostItemId(itemId) && hasMenuPermission('lost_found');
+    }
+
+    // 12. Mandatory Training Completion Certificates (non-listable, approval & delete strictly training_status managers)
+    match /training_certificates/{certId} {
+      allow get: if isValidTrainingCertId(certId);
+      allow list: if hasMenuPermission('training_status');
+      allow create: if isValidTrainingCertId(certId) &&
+        isValidTrainingCert(incoming(), certId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          hasMenuPermission('training_status') ||
+          (
+            incoming().status == 'pending' &&
+            incoming().reviewedBy == '' &&
+            incoming().reviewedAt == '' &&
+            incoming().rejectReason == ''
+          )
+        );
+      allow update: if isValidTrainingCertId(certId) &&
+        isValidTrainingCert(incoming(), certId) &&
+        incoming().certId == existing().certId &&
+        incoming().courseId == existing().courseId &&
+        incoming().staffId == existing().staffId &&
+        incoming().staffName == existing().staffName &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'courseName',
+          'completionDate',
+          'originalFileName',
+          'sourceType',
+          'fileDataUrl',
+          'note',
+          'status',
+          'reviewedBy',
+          'reviewedAt',
+          'rejectReason',
+          'updatedAt'
+        ]) &&
+        (
+          hasMenuPermission('training_status') ||
+          (
+            existing().status != 'approved' &&
+            incoming().status == 'pending' &&
+            incoming().reviewedBy == '' &&
+            incoming().reviewedAt == '' &&
+            incoming().rejectReason == ''
+          )
+        );
+      allow delete: if isValidTrainingCertId(certId) && hasMenuPermission('training_status');
+    }
+
+    // 13. Pre-Launch Pilot Testing Feedback (PII-free; status/replies/delete strictly Main Admin)
+    match /pilot_feedback/{feedbackId} {
+      allow get: if isValidPilotFeedbackId(feedbackId);
+      allow list: if resource.data.date >= '2020-01-01';
+      allow create: if isValidPilotFeedbackId(feedbackId) &&
+        isValidPilotFeedback(incoming(), feedbackId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isMainAdmin() ||
+          (
+            incoming().status == 'open' &&
+            incoming().adminReply == '' &&
+            incoming().handledBy == ''
+          )
+        );
+      allow update: if isValidPilotFeedbackId(feedbackId) &&
+        isValidPilotFeedback(incoming(), feedbackId) &&
+        incoming().feedbackId == existing().feedbackId &&
+        incoming().authorName == existing().authorName &&
+        incoming().authorStaffId == existing().authorStaffId &&
+        incoming().date == existing().date &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isMainAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status',
+          'adminReply',
+          'handledBy',
+          'updatedAt'
+        ]);
+      allow delete: if isValidPilotFeedbackId(feedbackId) && isMainAdmin();
+    }
+
+    // 14. Pre-Launch 5-Minute Pilot Checklist Progress (single-doc self-tracking; full list & delete strictly Main Admin)
+    match /pilot_checklists/{staffId} {
+      allow get: if isValidStaffId(staffId);
+      allow list: if isMainAdmin();
+      allow create: if isValidStaffId(staffId) &&
+        isValidPilotChecklist(incoming(), staffId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidStaffId(staffId) &&
+        isValidPilotChecklist(incoming(), staffId) &&
+        incoming().staffId == existing().staffId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'staffName',
+          'completedSteps',
+          'completedCount',
+          'allCompleted',
+          'lastUpdatedDate',
+          'updatedAt'
+        ]);
+      allow delete: if isValidStaffId(staffId) && isMainAdmin();
+    }
+
+    // 15. Warehouse Inventory Item Photos (PII-free per-item JPEG photos; write/delete strictly warehouse_inventory managers)
+    match /warehouse_item_photos/{itemId} {
+      allow get: if isValidWarehouseItemId(itemId);
+      allow list: if resource.data.updatedDate >= '2020-01-01';
+      allow create: if isVerifiedUser() &&
+        isValidWarehouseItemId(itemId) &&
+        isValidWarehouseItemPhoto(incoming(), itemId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        hasMenuPermission('warehouse_inventory');
+      allow update: if isVerifiedUser() &&
+        isValidWarehouseItemId(itemId) &&
+        isValidWarehouseItemPhoto(incoming(), itemId) &&
+        incoming().itemId == existing().itemId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        hasMenuPermission('warehouse_inventory') &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'warehouseId',
+          'photoDataUrl',
+          'updatedDate',
+          'updatedByName',
+          'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser() &&
+        isValidWarehouseItemId(itemId) &&
+        hasMenuPermission('warehouse_inventory');
+    }
+
+    // 16. Portal Custom Alarm Sound Files (PII-free admin-uploaded audio clips; write/delete strictly Main Admin)
+    match /portal_alarm_sounds/{soundId} {
+      allow get: if isValidAlarmSoundId(soundId);
+      allow list: if resource.data.uploadedDate >= '2020-01-01';
+      allow create: if isVerifiedUser() &&
+        isValidAlarmSoundId(soundId) &&
+        isValidPortalAlarmSound(incoming(), soundId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isMainAdmin();
+      allow update: if isVerifiedUser() &&
+        isValidAlarmSoundId(soundId) &&
+        isValidPortalAlarmSound(incoming(), soundId) &&
+        incoming().soundId == existing().soundId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name',
+          'mimeType',
+          'audioDataUrl',
+          'fileSizeBytes',
+          'uploadedDate',
+          'uploadedByName',
+          'updatedAt'
+        ]) &&
+        isMainAdmin();
+      allow delete: if isVerifiedUser() &&
+        isValidAlarmSoundId(soundId) &&
+        isMainAdmin();
+    }
+
+    // 17. Connection health probe doc
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+  }
+}

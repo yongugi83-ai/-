@@ -1,0 +1,38 @@
+# Security Specification — 시민체육관 통합 운영 포털
+
+## 1. Data Invariants
+1. **Primary Main Administrator & Co-Main Administrators**:
+   - The bootstrapped Primary Main Admin (`yongugi83@gmail.com` with `email_verified == true`) always holds `isPrimaryMainAdmin()` and `isMainAdmin()` privileges and can never be demoted, suspended, or overwritten via `/subadmins/yongugi83@gmail.com`.
+   - Active `/subadmins/{emailLower}` records with `active == true` and `roleLevel == 'main_admin'` hold `isCoMainAdmin()` (and therefore full `isMainAdmin()` privileges across the entire portal, including role management, staff PIN resets, broadcast control, and full data editing/deletion).
+2. **Delegated Sub-Administrators & Granular Menu Permissions**: Sub-Admins exist in `/subadmins/{emailLower}` with `active == true` (and `roleLevel == 'sub_admin'` or omitted for legacy records). Regular Sub-Admins cannot list, create, update, or delete `/subadmins` and cannot escalate their own `roleLevel` to `'main_admin'`. When an optional `permissions` map is present on `/subadmins/{emailLower}`, each module and operational collection enforces the exact menu permission key via `hasMenuPermission(permKey)` (`work_schedule`, `daily_work_log`, `staff_roster`, `staff_community`, `lost_found`, `warehouse_inventory`, `court_daily`, `tennis_broadcast`, `facility_events`, `student_workers`, `complaints`, `training_status`, `csv_manager`); Main Admins (`isMainAdmin()`) always satisfy every permission key. On creation, `grantedBy` must equal the verified acting Main Admin's email (`userEmailLower()`) and is immutable thereafter; Co-Main Admins cannot modify or delete the Primary Main Admin record.
+3. **Strict PII Isolation**:
+   - `/subadmins/{subadminId}` cannot be listed by anyone other than `isMainAdmin()`; a signed-in user may only `get` their own document (`/subadmins/{ownEmail}`).
+   - `/admin_contacts/instructors` (instructor phone numbers) is strictly denied to unauthenticated users and unauthorized staff; readable and writable only by `hasMenuPermission('court_daily')`. `/admin_contacts/staff` is writable only by `hasMenuPermission('staff_roster')`.
+   - `/portal_modules/{moduleId}` stores operational boards (`work_schedule`, `shift_rules`, `court_daily`, `facility_events`, `student_workers`, `complaints`, `training_status`, `tennis_broadcast`, `warehouse_catalog`, `lost_found_settings`) without phone/email/address PII, and `allow list` is disabled (`false`) to prevent scraping. Writes require `canWritePortalModule(moduleId)`.
+4. **Temporal & Structural Integrity**: Every write requires `updatedAt == request.time` (`createdAt == request.time` on create and immutable on update), `hasAll` / `hasOnly` key allowlists, and strict string `.size()` bounds.
+
+## 2. The "Dirty Dozen" Attack Payloads (Expected: PERMISSION_DENIED)
+1. **Unauthenticated Write to Module**: Unauthenticated `setDoc('/portal_modules/work_schedule', ...)` -> `PERMISSION_DENIED`.
+2. **General Signed-In Non-Admin Write**: Signed-in user `staff@example.com` (not Main Admin, not in `/subadmins`) updating `/portal_modules/court_daily` -> `PERMISSION_DENIED`.
+3. **Unverified Email Spoofing**: Signed-in user with `email == 'yongugi83@gmail.com'` but `email_verified == false` attempting any write -> `PERMISSION_DENIED`.
+4. **Self-Promotion to Sub-Admin**: Non-main-admin signed-in user attempting `setDoc('/subadmins/attacker@example.com', { active: true })` -> `PERMISSION_DENIED`.
+5. **Sub-Admin Modifying Sub-Admins**: Active Sub-Admin attempting to add or delete another Sub-Admin in `/subadmins` -> `PERMISSION_DENIED`.
+6. **Sub-Admin Listing All Sub-Admins**: Active Sub-Admin attempting `getDocs(collection(db, 'subadmins'))` -> `PERMISSION_DENIED`.
+7. **Cross-User Sub-Admin Get**: Signed-in user `a@example.com` attempting `getDoc('/subadmins/b@example.com')` -> `PERMISSION_DENIED`.
+8. **Public Read of Instructor Phone Contacts**: Unauthenticated or non-editor attempting `getDoc('/admin_contacts/instructors')` -> `PERMISSION_DENIED`.
+9. **Collection List Scraping on Modules**: Any user attempting `getDocs(collection(db, 'portal_modules'))` -> `PERMISSION_DENIED` (`allow list: if false`).
+10. **Shadow / Ghost Field Injection**: Editor attempting to create or update `/portal_modules/complaints` with extra field `isBypassed: true` -> `PERMISSION_DENIED`.
+11. **Forged Client Timestamp**: Editor attempting to write `updatedAt: new Date(0)` instead of `serverTimestamp()` -> `PERMISSION_DENIED`.
+12. **Path / ID Poisoning**: Editor attempting to write `/portal_modules/arbitrary_module_id_attack` not in allowed module enum -> `PERMISSION_DENIED`.
+
+## 3. Extended Operational Modules (Community & Lost-and-Found)
+- `/portal_modules/lost_found_settings`: Publicly readable for the external `?view=lost` contact/retention display (`031-769-1030`, configurable retention days); writable strictly by `isEditor()`.
+- `/community_posts/{postId}`: Notices (`category == 'notice'`) and `pinned == true` creation/editing strictly restricted to `isEditor()`; `isEditor()` may edit all mutable fields (including category, date, authorName, content, status, resolution note/photo, comments) while preserving immortal `postId` and `createdAt`. General staff may edit content on open/in-progress non-notice posts (`status != 'resolved'`) without changing `category`, `date`, `authorName`, or `pinned`; once `status == 'resolved'` (terminal state), non-editors may only update `readBy` and `comments`.
+- `/lost_items/{itemId}`: Strictly PII-free public-safe catalog. Rule invariant `((!data.hidePhoto && data.isPublic) || data.photoDataUrl == '')` ensures hidden-photo valuables and non-public items never store photos in the public collection. Disposed items are terminal-locked except for `isEditor()`.
+- `/lost_items_private/{itemId}`: Split internal operational metadata (finder name, internal memo, hidden valuable photo, pickup confirmation with contact hint only). Non-listable except by `isEditor()` and atomically bound to `/lost_items/{itemId}` via `existsAfter` / `exists`.
+- `/training_certificates/{certId}`: Mandatory training completion certificates keyed deterministically by `cert_{courseKey}__{staffId}`. Strictly non-listable except by `isEditor()` (PII isolation — general staff fetch only their own exact document IDs). Non-editors may create only with `status == 'pending'` and empty review fields, and may re-submit only while `existing().status != 'approved'` (terminal-state locking once approved). Approval, rejection, full listing, and deletion are restricted strictly to `isEditor()`.
+
+## 4. Pre-Launch Pilot Testing Feedback & 5-Minute Checklist
+- `/portal_modules/pilot_settings`: Operational toggle (`enabled`, `bannerMessage`, `periodLabel`) controlling visibility of the pre-launch pilot banner and floating feedback button. Readable by all portal users; writable strictly by `isMainAdmin()`.
+- `/pilot_feedback/{feedbackId}`: PII-free pre-launch test feedback keyed by `fb_{...}`. Staff may create only with `status == 'open'`, `adminReply == ''`, and `handledBy == ''`, with strict length bounds (`content <= 1200`, `photoDataUrl <= 220000`) and server timestamps (`request.time`). Status transitions (`open -> reviewing/resolved/wontfix`), admin replies, and deletion are strictly restricted to `isMainAdmin()`.
+- `/pilot_checklists/{staffId}`: Per-staff 5-minute pilot test checklist progress keyed by `staff_{hex}`. Strictly non-listable except by `isMainAdmin()`. Bounded step list (`completedSteps.size() <= 5`, allowlisted step keys only, `completedCount == completedSteps.size()`, `allCompleted == (completedSteps.size() >= 5)`). Deletion restricted strictly to `isMainAdmin()`.
